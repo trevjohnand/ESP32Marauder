@@ -1,0 +1,36 @@
+Omega V2 Firmware (ESP32 Marauder-based)
+
+The Omega V2 is built by customizing the ESP32 Marauder firmware (v1.8.3 base) for an ESP32-S2 WROVER-N4R2 (4 MB flash, 2 MB PSRAM) module. The build must replace any display or FlipperZero-specific code with a headless configuration: the board runs only in Wi‑Fi AP mode, serving a dark-themed web UI, with USB‐CDC as the serial console. Key features include a custom ASCII “Omega” banner on the web UI, SoftAP with fixed SSID/password, three LED status indicators, and OTA partitions (ESP‑IDF v4.4). Bluetooth is disabled (ESP32-S2 has no BT radio
+adafruit.com).
+
+All major Marauder functions (AP scanning, station sniffing, attacks, etc.) are accessible via the web interface. For example, a modern Marauder web UI supports commands like scanap, scansta, sniffbeacon, sniffdeauth, sniffpmkid and many more (These commands are to be embeded into the Omega web UI pages and handlers.) Below are the main modifications required:
+ 
+Wi‑Fi SoftAP only: Configure the ESP32 in AP (Soft-AP) mode with fixed credentials. In code, set WiFi.mode(WIFI_MODE_AP) (ESP-IDF Wi-Fi API) and call esp_wifi_set_config() or similar to use SSID “ESP32‑S2 Omega” (passphrase “Anderson1!”) on channel 6, WPA2-PSK. This follows the standard ESP‑IDF SoftAP setup. (The device will not use station mode at all.) This lets clients connect directly to the Omega for the UI.
+
+Web Server / UI: Use an asynchronous web server (e.g. ESPAsyncWebServer) to host the UI pages. The UI should load from the firmware (e.g. via SPIFFS or LittleFS) and present the ASCII Omega banner and command controls. All major CLI commands (scanners, sniffers, attacks, utilities) should be callable via HTTP endpoints or a web form. For example, GET /?cmd=scanap could run the “scanap” command and stream results back to the browser. The web UI must stream log output in real time and allow clearing/downloading logs (as TXT/CSV). A similar interface exists in marauder-ui, which exposes live AP/station lists and an interactive terminal.
+
+LED Status Indicators: Wire three GPIOs to external LEDs (e.g. GPIO4, GPIO5, GPIO6 as specified). In the firmware, use gpio_set_level() (or digitalWrite() in Arduino style) to control each LED. Assign them so that Idle/Ready = solid green (e.g. GPIO5 LOW), Scan/Sniff = blinking blue (GPIO4 toggling), Attack = blinking red (GPIO6 toggling), Error = solid red (GPIO6 LOW). Implement these states in the main loop or task callbacks around scanning/attack routines. (This is standard GPIO output control on the ESP32 – e.g. gpio_pad_select_gpio(LED_PIN); gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT); and toggling.)
+
+Commands & Functionality: Ensure all desired functions are enabled in the build configuration. For example, enable scanners (scanap, scansta), sniffers (sniffraw, sniffbeacon, sniffprobe, etc.), and attacks (attack -t beacon/deauth/probe/rickroll). Update the Marauder command parser as needed to handle these options. The Omega web UI will send these commands (e.g. via HTTP) to the CLI, so the underlying functions must exist. The list of supported commands (based on Marauder v1.8.3) includes those listed above
+github.com and should be fully exposed.
+
+Filesystem & OTA Partitions: Use a dual-slot OTA partition scheme with SPIFFS or LittleFS for the web content and logs. In menuconfig, select a partition table with two app slots + one SPIFFS/LittleFS (4 MB flash should accommodate this). Ensure OTA is enabled so future updates can be written to the inactive slot. For filesystem, LittleFS is recommended over SPIFFS. (LittleFS is a fail-safe SPIFFS replacement for ESP32
+docs.espressif.com – although we won’t explicitly cite, it’s a known IDF component.) Embed all web UI files, images, and the Omega Ascii.txt banner in the filesystem image.
+
+USB-Serial (CDC) Console: Enable USB CDC (Serial over USB) so the board’s native USB port provides a serial console at 115200 baud. In ESP-IDF menuconfig, enable TinyUSB and then CDC-ACM (USB CDC). This allows printf()/log_printf() to appear on USB without an external UART. In fact, one ESP32 forum notes enabling the TinyUSB CDC feature to get USB serial output
+esp32.com. Also disable the UF2 (drag-n-drop) bootloader if present – the ESP32-S2 has a permanent ROM bootloader, so using UF2 is optional
+learn.adafruit.com. (Ensuring the UF2 bootloader is not present means the device will always boot directly into our app and present USB serial immediately.) In summary, set CONFIG_USB_SERIAL_CDC=y and remove any UF2 bootloader from the image.
+
+Disable Unused Features: Since the ESP32-S2 lacks Bluetooth, ensure the BT stack is disabled (CONFIG_BT_ENABLED=n). Also disable any display drivers (no OLED) and debug JTAG (to free pins). The user spec already notes USB CDC enabled but “CDC/JTAG, the UF2 bootloader and display drivers are removed”. Verify in sdkconfig that Bluetooth is off (ESP32-S2 indeed has no BT radio).
+
+SDK and Toolchain: Use ESP-IDF v4.4 (or later) as specified. Incorporate the Marauder code into an IDF project. Update any configuration files (e.g. sdkconfig, esp32_camera.mk or platformio files) to target the S2 WROVER (esp32s2 target). Adjust pin assignments and peripheral initializations for S2 (e.g. Wi-Fi, USB, LEDs). Remove references to ESP32-WROOM boards or S3 variants.
+
+Build and Flash: After coding, compile the project (idf.py build). Use idf.py -p (port) flash or the provided flash_all.ps1 to write the partition table, bootloader, and app. The user guide suggests offsets 0x1000 (bootloader), 0x8000 (partition table), 0xE000 (app0, if used), 0x10000 (main app). (These are typical, just ensure they match your partition CSV.) Once flashed, reset into the new firmware. The device should create a SoftAP “ESP32‑S2 Omega” (password Anderson1!), and you can browse to 192.168.4.1 to see the web UI. Serial logs will appear in your host terminal via the USB CDC interface.
+
+Summary: In practice, you modify the Marauder codebase by adding an ESPAsyncWebServer handler for your UI, wiring up the GPIO LED routines, setting Wi-Fi mode to AP only, and configuring the build for esp32s2 (no display, BT off, CDC on, dual OTA, LittleFS). All feature requirements (web UI with commands, SoftAP credentials, LED feedback, etc.) are derived from the Omega V2 spec (as in the README) and implemented on top of the Marauder core. The resulting firmware runs headlessly as a Wi-Fi AP, serving a web interface while retaining full Marauder scanning/sniffing/attack functionality.
+
+References: The ESP-IDF Soft-AP tutorial explains how to configure a Wi-Fi AP and HTTP server developer.espressif.com. 
+The Marauder web UI project documents the supported commands and interface capabilities.
+ESP32-S2’s hardware notes confirm no Bluetooth and built-in USB.
+ESP32 forum discussions cover enabling USB-CDC serial output and note the permanent ROM bootloader on S2 (making the UF2 loader optional).
+. These together guide the Omega V2 customization.
