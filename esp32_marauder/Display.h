@@ -12,8 +12,8 @@
 //#include <JPEGDecoder.h>
 #include <LinkedList.h>
 #include <SPI.h>
-#include <lvgl.h>
-#include <Ticker.h>
+//#include <lvgl.h>
+//#include <Ticker.h>
 #include "SPIFFS.h"
 #include "Assets.h"
 
@@ -124,7 +124,7 @@ class Display
     void tftDrawRedOnOffButton();
     void tftDrawGreenOnOffButton();
     void tftDrawGraphObjects(byte x_scale);
-    void tftDrawEapolColorKey();
+    void tftDrawEapolColorKey(bool filter = false);
     void tftDrawColorKey();
     void tftDrawXScaleButtons(byte x_scale);
     void tftDrawYScaleButtons(byte y_scale);
@@ -140,6 +140,7 @@ class Display
     //void jpegRender(int xpos, int ypos);
     void listDir(fs::FS &fs, const char * dirname, uint8_t levels);
     void listFiles();
+    void init();
     void main(uint8_t scan_mode);
     void RunSetup();
     void scrollAddress(uint16_t vsp);
@@ -149,6 +150,7 @@ class Display
     void touchToExit();
     void twoPartDisplay(String center_text);
     void updateBanner(String msg);
+    void setCalData(bool landscape = false);
 };
 #endif
 #endif
